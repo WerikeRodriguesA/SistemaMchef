@@ -1,24 +1,19 @@
 import { MongoClient } from 'mongodb'
 
-export const Mongo = {
+const mongo = {
+    client: null,
+    db: null,
+
     async connect({ mongoConnectionString, mongoDbName }) {
-        try {
+        const client = new MongoClient(mongoConnectionString)
 
-            const client = new MongoClient(mongoConnectionString)
+        await client.connect()
 
-            await client.connect()
-            const db = client.db(mongoDbName)
+        this.client = client
+        this.db = client.db(mongoDbName)
 
-            this.client = client
-            this.db = db
-
-            return 'Conectado ao mongo'
-
-        } catch (error) {
-            return { text: 'Erro de conexão com o Mongo', error }
-
-        }
-
+        return this.db
     }
 }
-export default Mongo;
+
+export default mongo

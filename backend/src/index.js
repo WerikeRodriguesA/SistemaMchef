@@ -2,6 +2,10 @@ import express from 'express'
 import cors from 'cors'
 import mongo from './database/mongo.js'
 import { config } from 'dotenv'
+import authRouter from './auth/auth.js'
+import passport from 'passport'
+
+
 
 config()
 
@@ -28,6 +32,10 @@ async function main() {
             body: 'Bem vindo ao SistemaMchef do Werike'
         })
     })
+
+    app.use(passport.initialize())
+
+    app.use('/auth', authRouter)
 
     app.listen(port, () => {
         console.log(`Server runnig on http://${hostname}:${port}`)
