@@ -6,7 +6,7 @@ export const Mongo = {
 
             const client = new MongoClient(mongoConnectionString)
 
-            await client, this.connect()
+            await client.connect()
             const db = client.db(mongoDbName)
 
             this.client = client
@@ -21,3 +21,4 @@ export const Mongo = {
 
     }
 }
+export default Mongo;
