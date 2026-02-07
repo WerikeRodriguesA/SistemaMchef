@@ -1,6 +1,6 @@
 import express from 'express'
 import passport from 'passport'
-import localStrategy from 'passport-local'
+import { Strategy as LocalStrategy } from 'passport-local'
 import crypto from 'crypto'
 import mongo from '../database/mongo.js'
 import jwt from 'jsonwebtoken'
@@ -8,96 +8,67 @@ import { ObjectId } from 'mongodb'
 
 const collectionName = 'users'
 
-passport.use(new localStrategy({ usernameField: 'email' }, async (email, password, callback) => {
-    const user = await mongo.db
-        .collection(collectionName)
-        .findOne({ email: email })
+passport.use(new LocalStrategy({ usernameField: 'email' }, async (email, password, callback) => {
+    try {
+        const user = await mongo.db.collection(collectionName).findOne({ email })
+        if (!user) return callback(null, false)
 
-    if (!user) {
-        return callback(null, false)
-    }
+        
+        const saltBuffer = user.salt?.buffer ? Buffer.from(user.salt.buffer) : Buffer.from(user.salt)
+        const storedPasswordBuffer = user.password?.buffer ? Buffer.from(user.password.buffer) : Buffer.from(user.password)
 
-    const saltBufeer = user.salt.saltBufeer
+        const hashedPassword = crypto.pbkdf2Sync(password, saltBuffer, 310000, 16, 'sha256')
 
-    crypto.pbkdf2(password, saltBufeer, 310000, 16, 'sha256', (err, hashedPassword) => {
-        if (err) {
+        if (hashedPassword.length !== storedPasswordBuffer.length || !crypto.timingSafeEqual(storedPasswordBuffer, hashedPassword)) {
             return callback(null, false)
-
         }
 
-        const userPasswordBufeer = Buffer.from(user.password.buffer)
-
-        if (!crypto.timingSafeEqual(userPasswordBufeer, hashedPassword)) {
-            return callback(err, false)
-
-        }
-
-        const { password, salt, ...rest } = user
-
-        return callback(null, rest)
-
-    })
-
+        const { password: _, salt: __, ...publicUser } = user
+        return callback(null, publicUser)
+    } catch (err) {
+        return callback(err)
+    }
 }))
 
 const authRouter = express.Router()
 
 authRouter.post('/signup', async (req, res) => {
-    const checkUser = await mongo.db
-        .collection(collectionName)
-        .findOne({ email: req.body.email })
+    try {
+        const checkUser = await mongo.db.collection(collectionName).findOne({ email: req.body.email })
+        if (checkUser) {
+            return res.status(400).send({ success: false, statusCode: 400, body: { text: 'Usuário já existe' } })
+        }
 
-    if (checkUser) {
-        return res.status(500).send({
-            sucess: false,
-            statusCode: 500,
-            body: {
-                text: 'Úsuario não existe'
-            }
+        const salt = crypto.randomBytes(16)
+        const hashedPassword = crypto.pbkdf2Sync(req.body.password, salt, 310000, 16, 'sha256')
+
+        const result = await mongo.db.collection(collectionName).insertOne({
+            email: req.body.email,
+            password: hashedPassword,
+            salt
         })
+
+        const user = await mongo.db.collection(collectionName).findOne({ _id: new ObjectId(result.insertedId) })
+        const token = jwt.sign({ id: user._id, email: user.email }, 'Escondidinho')
+
+        return res.status(201).send({
+            success: true,
+            statusCode: 201,
+            body: { text: 'Usuário registrado corretamente', token, user, logged: true }
+        })
+    } catch (err) {
+        return res.status(500).send({ success: false, statusCode: 500, body: { text: 'Erro no cadastro', err } })
     }
-
-    const salt = crypto.randomBytes(16)
-    crypto.pbkdf2(req.body.password, salt, 310000, 16, 'sha256', async (err, hashedPassword) => {
-        if (err) {
-            return res.status.apply(500).send({
-                sucess: false,
-                statusCode: 500,
-                body: {
-                    text: 'Erro na senha crypografada',
-                    err: err
-
-                }
-            })
-        }
-        const result = await mongo.db
-            .collection(collectionName)
-            .insertOne({
-                email: req.body.email,
-                password: hashedPassword,
-                salt
-            })
-
-        if (result.insertID) {
-            const user = await mongo.db
-                .collection(collectionName)
-                .findOne({ _id: new ObjectId(result.insertID) })
-
-            const token = jwt.sign(user, 'Escondidinho')
-
-            return res.send({
-                sucess: true,
-                statusCode: 200,
-                body: {
-                    text: 'Úsuario registrado corretamente',
-                    token,
-                    user,
-                    logged: true
-                }
-            })
-        }
-    })
 })
 
+authRouter.post('/login', (req, res, next) => {
+    passport.authenticate('local', { session: false }, (error, user) => {
+        if (error) return res.status(500).send({ success: false, statusCode: 500, body: { text: 'Erro na autenticação', error } })
+        if (!user) return res.status(400).send({ success: false, statusCode: 400, body: { text: 'Usuário não encontrado' } })
+
+        const token = jwt.sign({ id: user._id, email: user.email }, 'Escondidinho')
+        return res.status(200).send({ success: true, statusCode: 200, body: { text: 'Usuário logado corretamente', user, token } })
+    })(req, res, next)
+})
 
 export default authRouter
