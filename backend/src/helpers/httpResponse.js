@@ -8,15 +8,15 @@ export const notFound = () => {
     return {
         sucess: false,
         statusCode: 404,
-        body: "Not Found"
+        body: "Recurso não encontrado"
     }
 }
 
-export const serverError = (body) => {
+export const serverError = (error) => {
     return {
         sucess: false,
         statusCode: 500,
-        body: body
+        body: error
     }
 }
 
